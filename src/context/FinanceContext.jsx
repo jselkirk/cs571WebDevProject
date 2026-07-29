@@ -1,4 +1,7 @@
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useMemo } from 'react'
+import { useSessionState } from '../useSessionState.js'
+import { normalizeInvestment } from '../investments.js'
+import { normalizeLoan } from '../loans.js'
 
 // Categories carry a type so entry amounts can be signed (spend => negative).
 const DEFAULT_CATEGORIES = [
@@ -9,18 +12,52 @@ const DEFAULT_CATEGORIES = [
   { name: 'Entertainment', type: 'spend' },
 ]
 
+// sessionStorage keys — data survives refreshes but clears when the tab closes.
+const CATEGORIES_KEY = 'finance.categories'
+const ENTRIES_KEY = 'finance.entries'
+const INVESTMENTS_KEY = 'finance.investments'
+const LOANS_KEY = 'finance.loans'
+
 const FinanceContext = createContext(null)
 
-// Holds the shared finance data (categories + entries) so every page reads the
-// same source of truth. Page-local UI state (form fields, view, modals) stays in
-// the individual pages.
+// Holds the shared finance data (budget categories + entries, investments, and
+// loans) so every page reads the same source of truth: the investments list is
+// written by Investments, read by InvestmentDetail for a single holding, and
+// summed by Home for the portfolio line; loans follow the same pattern through
+// Loans and LoanDetail. Every slice persists to sessionStorage so input survives
+// a refresh. Page-local UI state (form fields, view, modals) stays in the
+// individual pages.
 export function FinanceProvider({ children }) {
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES)
-  const [entries, setEntries] = useState([])
+  const [categories, setCategories] = useSessionState(CATEGORIES_KEY, DEFAULT_CATEGORIES)
+  const [entries, setEntries] = useSessionState(ENTRIES_KEY, [])
+  const [investments, setInvestments] = useSessionState(
+    INVESTMENTS_KEY,
+    [],
+    normalizeInvestment,
+  )
+  const [loans, setLoans] = useSessionState(LOANS_KEY, [], normalizeLoan)
 
   const value = useMemo(
-    () => ({ categories, setCategories, entries, setEntries }),
-    [categories, entries],
+    () => ({
+      categories,
+      setCategories,
+      entries,
+      setEntries,
+      investments,
+      setInvestments,
+      loans,
+      setLoans,
+    }),
+    [
+      categories,
+      setCategories,
+      entries,
+      setEntries,
+      investments,
+      setInvestments,
+      loans,
+      setLoans,
+    ],
   )
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
