@@ -147,6 +147,78 @@ export function addLoanPayment(loan, { date, amount }) {
   return { ...loan, history: sortHistory([...loan.history, { date, kind: 'payment', amount }]) }
 }
 
+const daysInMonth = (year, monthIndex) => new Date(year, monthIndex + 1, 0).getDate()
+
+// A backstop on generated payments in the spirit of MAX_PAYOFF_MONTHS: 50 years
+// of monthly payments is past any real loan, and it stops a nonsense start date
+// from generating forever.
+export const MAX_RECURRING_PAYMENTS = 600
+
+// Every occurrence of `dayOfMonth` from `start` through `through`, inclusive, as
+// "YYYY-MM-DD" strings.
+//
+// A month too short for the requested day falls back to its last day, so a
+// payment on the 31st lands once in February rather than being skipped. The
+// dates are built from an explicit year/month/day rather than by stepping with
+// addPeriods, because setMonth overflows — Jan 31 plus a month is March 3, which
+// would drift the whole schedule.
+export function recurringPaymentDates(start, dayOfMonth, through) {
+  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return []
+
+  const from = parseLocalDate(start)
+  const to = parseLocalDate(through)
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to < from) return []
+
+  const dates = []
+  let year = from.getFullYear()
+  let month = from.getMonth()
+
+  // Bounded by the step count rather than by how many dates were kept, so an
+  // occurrence that never advances can't spin.
+  for (let step = 0; step < MAX_RECURRING_PAYMENTS; step++) {
+    const occurrence = new Date(year, month, Math.min(dayOfMonth, daysInMonth(year, month)))
+    if (occurrence > to) break
+    // The first payment is the first occurrence on or after the start date, so
+    // starting part-way through a month doesn't back-date one.
+    if (occurrence >= from) dates.push(toISODate(occurrence))
+    month += 1
+    if (month > 11) {
+      month = 0
+      year += 1
+    }
+  }
+  return dates
+}
+
+// Apply `amount` on every occurrence of `dayOfMonth` between `start` and
+// `through`, appended as ordinary payment events — so each one accrues interest
+// from the one before it on the same math as a hand-entered payment, and the
+// whole schedule shows up in the history and the payoff projection.
+//
+// Payments stop as soon as the loan is clear: the one that would overshoot is
+// trimmed to the balance owed that day, and none are generated after it. Paying
+// on past a zero balance would otherwise inflate "Paid to Date", which sums
+// payment amounts rather than reading the balance.
+//
+// Returns { loan, applied } — `applied` is what actually went on, which is what
+// the caller needs to describe the result.
+export function addRecurringPayments(loan, { start, dayOfMonth, amount, through }) {
+  const applied = []
+  let next = loan
+
+  for (const date of recurringPaymentDates(start, dayOfMonth, through)) {
+    const owed = settle(loanBalanceAsOf(next, parseLocalDate(date)))
+    if (owed <= 0) break
+    const payment = Math.min(amount, owed)
+    next = addLoanPayment(next, { date, amount: payment })
+    applied.push({ date, amount: payment })
+    // A trimmed payment means this one cleared the loan.
+    if (payment < amount) break
+  }
+
+  return { loan: next, applied }
+}
+
 // ---- Aggregates ----
 
 // Balance owed as of `asOf` (a Date): the balance at the most recent event at or
@@ -248,5 +320,8 @@ export function payoffSeries(loan, monthlyPayment) {
 }
 
 // Loans are debts, so the sign convention is the opposite of the budget's: an
-// outstanding balance reads as a warning, a cleared one as good news.
-export const balanceClass = (balance) => (balance > 0 ? 'text-danger' : 'text-success')
+// outstanding balance reads as a warning, a cleared one as good news. A balance
+// carries no sign of its own, which makes it the one figure where colour would
+// otherwise be the only cue — <BalanceOwed> pairs this class with a glyph and
+// the words "still owed" / "paid off".
+export const balanceClass = (balance) => (balance > 0 ? 'amount-negative' : 'amount-positive')

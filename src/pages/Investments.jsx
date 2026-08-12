@@ -28,6 +28,9 @@ import {
   todayISO,
   totalShares,
 } from '../investments.js'
+import { usePageTitle } from '../usePageTitle.js'
+import { Money, SignedMoney, SignedPercent } from '../components/Money.jsx'
+import DateText, { spokenDate } from '../components/DateText.jsx'
 
 function newId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -51,6 +54,8 @@ function parseContribution(payment, shares) {
 }
 
 function Investments() {
+  usePageTitle('Investments')
+
   const { investments, setInvestments } = useFinance()
 
   // New-investment form
@@ -70,6 +75,10 @@ function Investments() {
   const [addShares, setAddShares] = useState('')
   const [addDate, setAddDate] = useState('')
 
+  // Table changes happen well below the control that caused them, so they are
+  // announced rather than left to be discovered.
+  const [status, setStatus] = useState('')
+
   const newInvestment = parseContribution(payment, shares)
   const canAdd = name.trim() !== '' && date !== '' && newInvestment.valid
 
@@ -83,11 +92,12 @@ function Investments() {
   function handleAddInvestment(e) {
     e?.preventDefault()
     if (!canAdd) return
+    const trimmed = name.trim()
     setInvestments((prev) => [
       ...prev,
       {
         id: newId(),
-        name: name.trim(),
+        name: trimmed,
         date,
         // The purchase is the first buy event.
         history: [
@@ -101,6 +111,10 @@ function Investments() {
         ],
       },
     ])
+    setStatus(
+      `Added ${trimmed}: ${fmt(newInvestment.paymentNum)} for ` +
+        `${fmtShares(newInvestment.sharesNum)} shares on ${spokenDate(date)}.`,
+    )
     setName('')
     setPayment('')
     setShares('')
@@ -108,7 +122,9 @@ function Investments() {
   }
 
   function handleDeleteInvestment(id) {
+    const gone = investments.find((inv) => inv.id === id)
     setInvestments((prev) => prev.filter((inv) => inv.id !== id))
+    if (gone) setStatus(`Deleted the investment ${gone.name}.`)
   }
 
   // ---- Update recorded value (modal) ----
@@ -138,6 +154,9 @@ function Investments() {
           : inv,
       ),
     )
+    setStatus(
+      `Recorded ${updateTarget.name} at ${fmt(updateValueNum)} as of ${spokenDate(updateDate)}.`,
+    )
     setUpdateTarget(null)
   }
 
@@ -163,33 +182,52 @@ function Investments() {
           : inv,
       ),
     )
+    setStatus(
+      `Added ${fmt(contribution.paymentNum)} and ${fmtShares(contribution.sharesNum)} ` +
+        `shares to ${addTarget.name}.`,
+    )
     setAddTarget(null)
   }
 
   return (
-    <section>
+    <section aria-labelledby="page-title">
       {/* Header: title on the left, portfolio totals on the right */}
       <div className="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
-        <h1 className="mb-0">Investments</h1>
-        <div className="d-flex gap-4 text-end">
+        <h1 className="mb-0" id="page-title">
+          Investments
+        </h1>
+        {/* A definition list, so each figure is announced with the label it
+            belongs to instead of as a loose run of numbers. */}
+        <dl className="d-flex gap-4 text-end mb-0">
           <div>
-            <div className="text-secondary small">Total Invested</div>
-            <div className="fs-4 fw-bold">{fmt(totalInvested)}</div>
+            <dt className="text-secondary small fw-normal">Total Invested</dt>
+            <dd className="fs-4 fw-bold mb-0">
+              <Money value={totalInvested} />
+            </dd>
           </div>
           <div>
-            <div className="text-secondary small">Current Value</div>
-            <div className="fs-4 fw-bold">{fmt(totalCurrent)}</div>
+            <dt className="text-secondary small fw-normal">Current Value</dt>
+            <dd className="fs-4 fw-bold mb-0">
+              <Money value={totalCurrent} />
+            </dd>
           </div>
           <div>
-            <div className="text-secondary small">Gain / Loss</div>
-            <div className={`fs-4 fw-bold ${signClass(totalGain)}`}>{fmt(totalGain)}</div>
+            <dt className="text-secondary small fw-normal">Gain / Loss</dt>
+            <dd className={`fs-4 fw-bold mb-0 ${signClass(totalGain)}`}>
+              <SignedMoney value={totalGain} />
+            </dd>
           </div>
-        </div>
+        </dl>
       </div>
+
+      <p aria-live="polite" role="status" className="visually-hidden">
+        {status}
+      </p>
 
       {/* New-investment form */}
       <Card className="mb-3">
         <Card.Body>
+          <h2 className="visually-hidden">Add an investment</h2>
           <Form onSubmit={handleAddInvestment}>
             <Row className="g-3 align-items-end">
               <Col xs={12} md>
@@ -216,7 +254,7 @@ function Investments() {
               <Col xs={6} md="auto">
                 <Form.Label htmlFor="investment-payment">Initial Payment</Form.Label>
                 <InputGroup>
-                  <InputGroup.Text>$</InputGroup.Text>
+                  <InputGroup.Text aria-hidden="true">$</InputGroup.Text>
                   <Form.Control
                     id="investment-payment"
                     type="number"
@@ -225,8 +263,12 @@ function Investments() {
                     placeholder="0.00"
                     value={payment}
                     onChange={(e) => setPayment(e.target.value)}
+                    aria-describedby="investment-payment-help"
                   />
                 </InputGroup>
+                <span id="investment-payment-help" className="visually-hidden">
+                  Amount in US dollars.
+                </span>
               </Col>
 
               <Col xs={6} md="auto">
@@ -244,15 +286,20 @@ function Investments() {
 
               <Col xs={6} md="auto">
                 <Form.Label htmlFor="investment-per-share">Paid per Share</Form.Label>
-                {/* Read-only: derived from the two fields above, never typed in. */}
+                {/* Read-only: derived from the two fields above, never typed in.
+                    Left in the tab order so the derived figure can actually be
+                    reached and read — readOnly already blocks editing. */}
                 <Form.Control
                   id="investment-per-share"
                   type="text"
                   readOnly
-                  tabIndex={-1}
                   className="bg-body-secondary fw-semibold"
+                  aria-describedby="investment-per-share-help"
                   value={newInvestment.preview === null ? '—' : fmtPerShare(newInvestment.preview)}
                 />
+                <span id="investment-per-share-help" className="visually-hidden">
+                  Calculated from the payment and share count. Not editable.
+                </span>
               </Col>
 
               <Col xs={12} md="auto">
@@ -266,18 +313,37 @@ function Investments() {
       </Card>
 
       {/* Holdings — basis and shares are running totals across every contribution */}
+      <h2 className="visually-hidden">Holdings</h2>
       <Table striped bordered hover responsive className="align-middle">
+        <caption className="visually-hidden">
+          Every investment held, with cost basis, current value, and gain or loss.{' '}
+          {investments.length} {investments.length === 1 ? 'holding' : 'holdings'}.
+        </caption>
         <thead>
           <tr>
-            <th>Investment</th>
-            <th>Purchased</th>
-            <th className="text-end">Total Invested</th>
-            <th className="text-end">Shares</th>
-            <th className="text-end">Avg Cost / Share</th>
-            <th className="text-end">Current Value</th>
-            <th className="text-end">Value per Share</th>
-            <th className="text-end">Gain / Loss</th>
-            <th className="text-center">Actions</th>
+            <th scope="col">Investment</th>
+            <th scope="col">Purchased</th>
+            <th scope="col" className="text-end">
+              Total Invested
+            </th>
+            <th scope="col" className="text-end">
+              Shares
+            </th>
+            <th scope="col" className="text-end">
+              Avg Cost / Share
+            </th>
+            <th scope="col" className="text-end">
+              Current Value
+            </th>
+            <th scope="col" className="text-end">
+              Value per Share
+            </th>
+            <th scope="col" className="text-end">
+              Gain / Loss
+            </th>
+            <th scope="col" className="text-center">
+              Actions
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -297,9 +363,11 @@ function Investments() {
               const contributions = buys(inv).length - 1
               return (
                 <tr key={inv.id}>
-                  <td className="fw-semibold">{inv.name}</td>
+                  <th scope="row" className="fw-semibold">
+                    {inv.name}
+                  </th>
                   <td>
-                    {inv.date}
+                    <DateText value={inv.date} />
                     {/* Flag that this holding was built up over multiple buys */}
                     {contributions > 0 && (
                       <div className="text-secondary small">
@@ -307,46 +375,51 @@ function Investments() {
                       </div>
                     )}
                   </td>
-                  <td className="text-end">{fmt(basis)}</td>
+                  <td className="text-end">
+                    <Money value={basis} />
+                  </td>
                   <td className="text-end">{fmtShares(sharesHeld)}</td>
                   <td className="text-end">{fmtPerShare(perShare(basis, sharesHeld))}</td>
                   <td className="text-end">
-                    {fmt(value)}
+                    <Money value={value} />
                     {/* Surface when this value is from, so a stale figure is obvious */}
                     {lastEvent.date !== inv.date && (
-                      <div className="text-secondary small">as of {lastEvent.date}</div>
+                      <div className="text-secondary small">
+                        as of <DateText value={lastEvent.date} />
+                      </div>
                     )}
                   </td>
                   <td className="text-end">{fmtPerShare(perShare(value, sharesHeld))}</td>
-                  <td className={`text-end ${signClass(change)}`}>
-                    {fmt(change)}
+                  <td className="text-end">
+                    <SignedMoney value={change} />
                     <div className="small">
-                      {change >= 0 ? '+' : ''}
-                      {gainPct(inv).toFixed(2)}%
+                      <SignedPercent value={gainPct(inv)} />
                     </div>
                   </td>
                   <td>
                     <div className="d-flex flex-column align-items-stretch gap-1">
-                      <ButtonGroup size="sm">
+                      {/* Every row has the same three buttons, so each needs the
+                          holding's name in its label to be told apart. */}
+                      <ButtonGroup size="sm" aria-label={`Actions for ${inv.name}`}>
                         <Button
                           as={Link}
                           to={`/investments/${inv.id}`}
                           variant="outline-success"
-                          title="Project future outcomes for this investment"
+                          aria-label={`Project future outcomes for ${inv.name}`}
                         >
                           Project
                         </Button>
                         <Button
                           variant="outline-primary"
                           onClick={() => openUpdateModal(inv)}
-                          title="Record this investment's current value"
+                          aria-label={`Record the current value of ${inv.name}`}
                         >
                           Update
                         </Button>
                         <Button
                           variant="outline-dark"
                           onClick={() => openAddModal(inv)}
-                          title="Add more money to this investment"
+                          aria-label={`Add more money to ${inv.name}`}
                         >
                           Add
                         </Button>
@@ -356,9 +429,9 @@ function Investments() {
                         size="sm"
                         className="text-danger p-0"
                         onClick={() => handleDeleteInvestment(inv.id)}
-                        title="Delete investment"
+                        aria-label={`Delete the investment ${inv.name}`}
                       >
-                        ✕ Delete
+                        <span aria-hidden="true">✕ </span>Delete
                       </Button>
                     </div>
                   </td>
@@ -368,14 +441,22 @@ function Investments() {
           )}
         </tbody>
         {investments.length > 0 && (
-          <tfoot className="table-light">
+          <tfoot className="table-emphasis">
             <tr className="fw-bold">
-              <td colSpan={2}>Total</td>
-              <td className="text-end">{fmt(totalInvested)}</td>
+              <th scope="row" colSpan={2}>
+                Total
+              </th>
+              <td className="text-end">
+                <Money value={totalInvested} />
+              </td>
               <td colSpan={2}></td>
-              <td className="text-end">{fmt(totalCurrent)}</td>
+              <td className="text-end">
+                <Money value={totalCurrent} />
+              </td>
               <td></td>
-              <td className={`text-end ${signClass(totalGain)}`}>{fmt(totalGain)}</td>
+              <td className="text-end">
+                <SignedMoney value={totalGain} />
+              </td>
               <td></td>
             </tr>
           </tfoot>
@@ -383,11 +464,16 @@ function Investments() {
       </Table>
 
       {/* ---- Update value modal ---- */}
-      <Modal show={updateTarget !== null} onHide={() => setUpdateTarget(null)} centered>
+      <Modal
+        show={updateTarget !== null}
+        onHide={() => setUpdateTarget(null)}
+        centered
+        aria-labelledby="update-value-title"
+      >
         {updateTarget && (
           <Form onSubmit={confirmUpdate}>
             <Modal.Header closeButton>
-              <Modal.Title>Update {updateTarget.name}</Modal.Title>
+              <Modal.Title id="update-value-title">Update {updateTarget.name}</Modal.Title>
             </Modal.Header>
             <Modal.Body>
               <p className="text-secondary small">
@@ -402,13 +488,18 @@ function Investments() {
                   min={updateTarget.date}
                   value={updateDate}
                   onChange={(e) => setUpdateDate(e.target.value)}
+                  aria-describedby="update-date-help"
                 />
+                <Form.Text id="update-date-help">
+                  On or after {spokenDate(updateTarget.date)}, when the investment was
+                  first purchased.
+                </Form.Text>
               </Form.Group>
 
               <Form.Group className="mb-3" controlId="update-value">
                 <Form.Label>Current total value</Form.Label>
                 <InputGroup>
-                  <InputGroup.Text>$</InputGroup.Text>
+                  <InputGroup.Text aria-hidden="true">$</InputGroup.Text>
                   <Form.Control
                     autoFocus
                     type="number"
@@ -416,9 +507,10 @@ function Investments() {
                     step="0.01"
                     value={updateValue}
                     onChange={(e) => setUpdateValue(e.target.value)}
+                    aria-describedby="update-value-help"
                   />
                 </InputGroup>
-                <Form.Text>
+                <Form.Text id="update-value-help">
                   {fmtShares(totalShares(updateTarget))} shares —{' '}
                   {fmt(costBasis(updateTarget))} invested
                 </Form.Text>
@@ -426,16 +518,16 @@ function Investments() {
 
               {/* Live readout of what this entry implies */}
               {updateValue !== '' && Number.isFinite(updateValueNum) && (
-                <div className="d-flex justify-content-between border-top pt-2">
+                <div className="d-flex justify-content-between border-top pt-2" aria-live="polite">
                   <span className="text-secondary">
                     {fmtPerShare(perShare(updateValueNum, totalShares(updateTarget)))} per share
                   </span>
-                  <span
-                    className={`fw-semibold ${signClass(
-                      updateValueNum - costBasis(updateTarget),
-                    )}`}
-                  >
-                    {fmt(updateValueNum - costBasis(updateTarget))} vs. invested
+                  <span className="fw-semibold">
+                    <SignedMoney
+                      value={updateValueNum - costBasis(updateTarget)}
+                      context="compared with the amount invested"
+                    />
+                    <span aria-hidden="true"> vs. invested</span>
                   </span>
                 </div>
               )}
@@ -453,11 +545,16 @@ function Investments() {
       </Modal>
 
       {/* ---- Add to investment modal ---- */}
-      <Modal show={addTarget !== null} onHide={() => setAddTarget(null)} centered>
+      <Modal
+        show={addTarget !== null}
+        onHide={() => setAddTarget(null)}
+        centered
+        aria-labelledby="add-to-investment-title"
+      >
         {addTarget && (
           <Form onSubmit={confirmContribution}>
             <Modal.Header closeButton>
-              <Modal.Title>Add to {addTarget.name}</Modal.Title>
+              <Modal.Title id="add-to-investment-title">Add to {addTarget.name}</Modal.Title>
             </Modal.Header>
             <Modal.Body>
               <p className="text-secondary small">
@@ -477,7 +574,7 @@ function Investments() {
               <Form.Group className="mb-3" controlId="add-payment">
                 <Form.Label>Additional payment</Form.Label>
                 <InputGroup>
-                  <InputGroup.Text>$</InputGroup.Text>
+                  <InputGroup.Text aria-hidden="true">$</InputGroup.Text>
                   <Form.Control
                     autoFocus
                     type="number"
@@ -486,8 +583,12 @@ function Investments() {
                     placeholder="0.00"
                     value={addPayment}
                     onChange={(e) => setAddPayment(e.target.value)}
+                    aria-describedby="add-payment-help"
                   />
                 </InputGroup>
+                <span id="add-payment-help" className="visually-hidden">
+                  Amount in US dollars.
+                </span>
               </Form.Group>
 
               <Form.Group className="mb-3" controlId="add-shares">
@@ -507,39 +608,42 @@ function Investments() {
                 <Form.Control
                   type="text"
                   readOnly
-                  tabIndex={-1}
                   className="bg-body-secondary fw-semibold"
+                  aria-describedby="add-per-share-help"
                   value={contribution.preview === null ? '—' : fmtPerShare(contribution.preview)}
                 />
+                <span id="add-per-share-help" className="visually-hidden">
+                  Calculated from the payment and share count. Not editable.
+                </span>
               </Form.Group>
 
               {/* What the holding becomes once this is applied */}
               {contribution.valid && (
-                <div className="border-top pt-2 small">
+                <dl className="border-top pt-2 small mb-0" aria-live="polite">
                   <div className="d-flex justify-content-between">
-                    <span className="text-secondary">New total invested</span>
-                    <span className="fw-semibold">
-                      {fmt(costBasis(addTarget) + contribution.paymentNum)}
-                    </span>
+                    <dt className="text-secondary fw-normal">New total invested</dt>
+                    <dd className="fw-semibold mb-0">
+                      <Money value={costBasis(addTarget) + contribution.paymentNum} />
+                    </dd>
                   </div>
                   <div className="d-flex justify-content-between">
-                    <span className="text-secondary">New share count</span>
-                    <span className="fw-semibold">
+                    <dt className="text-secondary fw-normal">New share count</dt>
+                    <dd className="fw-semibold mb-0">
                       {fmtShares(totalShares(addTarget) + contribution.sharesNum)}
-                    </span>
+                    </dd>
                   </div>
                   <div className="d-flex justify-content-between">
-                    <span className="text-secondary">New avg cost / share</span>
-                    <span className="fw-semibold">
+                    <dt className="text-secondary fw-normal">New avg cost / share</dt>
+                    <dd className="fw-semibold mb-0">
                       {fmtPerShare(
                         perShare(
                           costBasis(addTarget) + contribution.paymentNum,
                           totalShares(addTarget) + contribution.sharesNum,
                         ),
                       )}
-                    </span>
+                    </dd>
                   </div>
-                </div>
+                </dl>
               )}
             </Modal.Body>
             <Modal.Footer>

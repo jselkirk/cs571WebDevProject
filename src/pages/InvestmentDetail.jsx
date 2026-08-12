@@ -1,16 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Card, Row, Col, Form, InputGroup, Button, Table, Badge } from 'react-bootstrap'
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts'
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import { useFinance } from '../context/FinanceContext.jsx'
 import { fmt, signClass } from '../finance.js'
 import {
@@ -30,6 +21,12 @@ import {
   totalShares,
   valueSeries,
 } from '../investments.js'
+import { usePageTitle } from '../usePageTitle.js'
+import { chartTheme } from '../palette.js'
+import { useTheme } from '../ThemeContext.jsx'
+import ChartFigure from '../components/ChartFigure.jsx'
+import { Money, SignedMoney, SignedPercent } from '../components/Money.jsx'
+import DateText, { spokenDate } from '../components/DateText.jsx'
 
 // Enough periods to be useful without rendering thousands of chart points.
 const MAX_PERIODS = 120
@@ -38,6 +35,9 @@ function InvestmentDetail() {
   const { id } = useParams()
   const { investments } = useFinance()
   const investment = investments.find((inv) => inv.id === id)
+  const chart = chartTheme(useTheme().theme)
+
+  usePageTitle(investment ? investment.name : 'Investment not found')
 
   // Projection controls: `rate`% compounded per `unit`, for `periods` units.
   const [rate, setRate] = useState('7')
@@ -93,68 +93,91 @@ function InvestmentDetail() {
   const final = projection.length > 0 ? projection[projection.length - 1] : null
   const projectedChange = final ? final.value - value : 0
 
+  const chartSummary =
+    `Line chart of ${investment.name}. A solid line shows ${events.length} recorded ` +
+    `${events.length === 1 ? 'value' : 'values'} from ${spokenDate(events[0].date)} to ` +
+    `${spokenDate(events[events.length - 1].date)}, ending at ${fmt(value)}.` +
+    (final
+      ? ` A dashed line projects forward ${periodsNum} ${unitLabel.label.toLowerCase()} at ` +
+        `${rateNum}% per ${unitLabel.each}, ending at ${fmt(final.value)}.`
+      : ' No projection is shown.')
+
   return (
-    <section>
+    <section aria-labelledby="page-title">
       <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
         <div>
-          <h1 className="mb-0">{investment.name}</h1>
-          <div className="text-secondary">
-            {fmtShares(sharesHeld)} shares · first purchased {investment.date}
+          <h1 className="mb-0" id="page-title">
+            {investment.name}
+          </h1>
+          <p className="text-secondary mb-0">
+            {fmtShares(sharesHeld)} shares · first purchased{' '}
+            <DateText value={investment.date} />
             {contributions > 0 &&
               ` · ${contributions} later ${contributions === 1 ? 'addition' : 'additions'}`}
-          </div>
+          </p>
         </div>
         <Button as={Link} to="/investments" variant="outline-secondary">
-          ← Back to Investments
+          <span aria-hidden="true">← </span>Back to Investments
         </Button>
       </div>
 
-      {/* Where the investment stands today */}
+      {/* Where the investment stands today. Each figure is a small heading plus
+          its value, so a screen reader's heading list doubles as a summary. */}
+      <h2 className="visually-hidden">Summary</h2>
       <Row className="g-3 mb-4">
         <Col xs={6} md={3}>
           <Card className="h-100">
             <Card.Body>
-              <div className="text-secondary small">Total Invested</div>
-              <div className="fs-5 fw-bold">{fmt(basis)}</div>
-              <div className="text-secondary small">
-                {fmtPerShare(perShare(basis, sharesHeld))} avg / share
-              </div>
+              <h3 className="text-secondary small fw-normal">Total Invested</h3>
+              <p className="fs-5 fw-bold mb-0">
+                <Money value={basis} />
+              </p>
+              <p className="text-secondary small mb-0">
+                {fmtPerShare(perShare(basis, sharesHeld))} average per share
+              </p>
             </Card.Body>
           </Card>
         </Col>
         <Col xs={6} md={3}>
           <Card className="h-100">
             <Card.Body>
-              <div className="text-secondary small">Current Value</div>
-              <div className="fs-5 fw-bold">{fmt(value)}</div>
-              <div className="text-secondary small">as of {latestEvent(investment).date}</div>
+              <h3 className="text-secondary small fw-normal">Current Value</h3>
+              <p className="fs-5 fw-bold mb-0">
+                <Money value={value} />
+              </p>
+              <p className="text-secondary small mb-0">
+                as of <DateText value={latestEvent(investment).date} />
+              </p>
             </Card.Body>
           </Card>
         </Col>
         <Col xs={6} md={3}>
           <Card className="h-100">
             <Card.Body>
-              <div className="text-secondary small">Gain / Loss</div>
-              <div className={`fs-5 fw-bold ${signClass(change)}`}>{fmt(change)}</div>
-              <div className={`small ${signClass(change)}`}>
-                {change >= 0 ? '+' : ''}
-                {gainPct(investment).toFixed(2)}%
-              </div>
+              <h3 className="text-secondary small fw-normal">Gain / Loss</h3>
+              <p className={`fs-5 fw-bold mb-0 ${signClass(change)}`}>
+                <SignedMoney value={change} />
+              </p>
+              <p className="small mb-0">
+                <SignedPercent value={gainPct(investment)} />
+              </p>
             </Card.Body>
           </Card>
         </Col>
         <Col xs={6} md={3}>
           <Card className="h-100">
             <Card.Body>
-              <div className="text-secondary small">
+              <h3 className="text-secondary small fw-normal">
                 Projected {final ? `(${periodsNum} ${unitLabel.label.toLowerCase()})` : ''}
-              </div>
-              <div className="fs-5 fw-bold">{final ? fmt(final.value) : '—'}</div>
+              </h3>
+              <p className="fs-5 fw-bold mb-0">
+                {final ? <Money value={final.value} /> : '—'}
+              </p>
               {final && (
-                <div className={`small ${signClass(projectedChange)}`}>
-                  {projectedChange >= 0 ? '+' : ''}
-                  {fmt(projectedChange)} from today
-                </div>
+                <p className="small mb-0">
+                  <SignedMoney value={projectedChange} context="from today" />
+                  <span aria-hidden="true"> from today</span>
+                </p>
               )}
             </Card.Body>
           </Card>
@@ -167,7 +190,10 @@ function InvestmentDetail() {
           <Card.Title as="h2" className="h5 mb-3">
             Project Future Outcomes
           </Card.Title>
-          <Row className="g-3 align-items-end">
+          {/* Aligned on the top, not the bottom: the hints under the rate and
+              period fields make those columns taller, and bottom alignment
+              would lift their inputs above the Time period select. */}
+          <Row className="g-3 align-items-start">
             <Col xs={12} md="auto">
               <Form.Label htmlFor="projection-rate">Change per period</Form.Label>
               <InputGroup>
@@ -178,10 +204,21 @@ function InvestmentDetail() {
                   value={rate}
                   onChange={(e) => setRate(e.target.value)}
                   isInvalid={!validRate}
+                  // isInvalid only paints a red ring; aria-invalid is what makes
+                  // the state audible, and the message below names the fix.
+                  aria-invalid={!validRate}
+                  aria-describedby="projection-rate-help"
                 />
-                <InputGroup.Text>%</InputGroup.Text>
+                <InputGroup.Text aria-hidden="true">%</InputGroup.Text>
               </InputGroup>
-              <Form.Text>Negative values project a decline.</Form.Text>
+              <Form.Text
+                id="projection-rate-help"
+                className={`field-hint${validRate ? '' : ' amount-negative'}`}
+              >
+                {validRate
+                  ? 'Negative values project a decline.'
+                  : 'Enter a number. Negative values project a decline.'}
+              </Form.Text>
             </Col>
 
             <Col xs={6} md="auto">
@@ -212,12 +249,28 @@ function InvestmentDetail() {
                 value={periods}
                 onChange={(e) => setPeriods(e.target.value)}
                 isInvalid={!validPeriods}
+                aria-invalid={!validPeriods}
+                aria-describedby="projection-periods-help"
               />
-              <Form.Text>1–{MAX_PERIODS}</Form.Text>
+              <Form.Text
+                id="projection-periods-help"
+                className={`field-hint${validPeriods ? '' : ' amount-negative'}`}
+              >
+                {validPeriods
+                  ? `1 to ${MAX_PERIODS}`
+                  : `Enter a whole number from 1 to ${MAX_PERIODS}.`}
+              </Form.Text>
             </Col>
 
             <Col xs={12} md>
-              <div className="text-secondary">
+              {/* No label of its own, so it reserves a label's height to stay
+                  level with the inputs beside it */}
+              <div className="form-label label-spacer" aria-hidden="true">
+                &nbsp;
+              </div>
+              {/* Restates the controls as a sentence, and updates politely so a
+                  screen reader hears the effect of a change */}
+              <p className="text-secondary mb-0" aria-live="polite">
                 {validRate && validPeriods ? (
                   <>
                     Compounding <strong>{rateNum}%</strong> per {unitLabel.each} for{' '}
@@ -227,7 +280,7 @@ function InvestmentDetail() {
                 ) : (
                   'Enter a rate and a whole number of periods to see a projection.'
                 )}
-              </div>
+              </p>
             </Col>
           </Row>
         </Card.Body>
@@ -239,51 +292,68 @@ function InvestmentDetail() {
           <Card.Title as="h2" className="h5 mb-3">
             Recorded Value &amp; Projection
           </Card.Title>
-          <div style={{ width: '100%', height: 320 }}>
-            <ResponsiveContainer>
-              <LineChart data={chartData} margin={{ top: 8, right: 20, bottom: 4, left: 8 }}>
-                <CartesianGrid stroke="#e9ecef" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={{ stroke: '#dee2e6' }}
-                  tick={{ fill: '#6c757d', fontSize: 12 }}
-                  minTickGap={24}
-                />
-                <YAxis
-                  width={80}
-                  tickFormatter={fmt}
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fill: '#6c757d', fontSize: 12 }}
-                />
-                <Tooltip
-                  formatter={(v, name) => [fmt(v), name]}
-                  labelStyle={{ color: '#212529' }}
-                />
-                <Legend />
-                <Line
-                  type="monotone"
-                  dataKey="actual"
-                  name="Recorded"
-                  stroke="#198754"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: '#198754' }}
-                  activeDot={{ r: 5 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="projected"
-                  name="Projected"
-                  stroke="#0d6efd"
-                  strokeWidth={2}
-                  strokeDasharray="5 5"
-                  dot={false}
-                  activeDot={{ r: 5 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          <ChartFigure
+            height={320}
+            description={chartSummary}
+            tableCaption={`Recorded and projected value of ${investment.name} by date`}
+            columns={[
+              { key: 'date', label: 'Date' },
+              { key: 'actual', label: 'Recorded', numeric: true },
+              { key: 'projected', label: 'Projected', numeric: true },
+            ]}
+            rows={chartData.map((point, i) => ({
+              key: `${point.date}-${i}`,
+              cells: [
+                <DateText key="date" value={point.date} />,
+                point.actual === undefined ? '—' : <Money key="a" value={point.actual} />,
+                point.projected === undefined ? '—' : <Money key="p" value={point.projected} />,
+              ],
+            }))}
+          >
+            <LineChart data={chartData} margin={{ top: 8, right: 20, bottom: 4, left: 8 }}>
+              <CartesianGrid stroke={chart.grid} vertical={false} />
+              <XAxis
+                dataKey="date"
+                tickLine={false}
+                axisLine={{ stroke: chart.axisLine }}
+                tick={chart.tick}
+                minTickGap={24}
+              />
+              <YAxis
+                width={80}
+                tickFormatter={fmt}
+                tickLine={false}
+                axisLine={false}
+                tick={chart.tick}
+              />
+              <Tooltip
+                formatter={(v, name) => [fmt(v), name]}
+                contentStyle={chart.tooltip}
+                labelStyle={{ color: chart.tooltipText }}
+                itemStyle={{ color: chart.tooltipText }}
+              />
+              <Legend />
+              <Line
+                type="monotone"
+                dataKey="actual"
+                name="Recorded"
+                stroke={chart.series.primary.color}
+                strokeWidth={2}
+                dot={{ r: 3, fill: chart.series.primary.color }}
+                activeDot={{ r: 5 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="projected"
+                name="Projected"
+                stroke={chart.series.secondary.color}
+                strokeWidth={2}
+                strokeDasharray={chart.series.secondary.dash}
+                dot={false}
+                activeDot={{ r: 5 }}
+              />
+            </LineChart>
+          </ChartFigure>
         </Card.Body>
       </Card>
 
@@ -296,13 +366,22 @@ function InvestmentDetail() {
                 History
               </Card.Title>
               <Table striped bordered hover responsive size="sm" className="mb-0">
+                <caption className="visually-hidden">
+                  Every recorded purchase and valuation for {investment.name}.
+                </caption>
                 <thead>
                   <tr>
-                    <th>Date</th>
-                    <th>Event</th>
-                    <th className="text-end">Value</th>
-                    <th className="text-end">Per Share</th>
-                    <th className="text-end">vs. Invested</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Event</th>
+                    <th scope="col" className="text-end">
+                      Value
+                    </th>
+                    <th scope="col" className="text-end">
+                      Per Share
+                    </th>
+                    <th scope="col" className="text-end">
+                      vs. Invested
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -314,24 +393,36 @@ function InvestmentDetail() {
                     const delta = h.value - basisThen
                     return (
                       <tr key={`${h.date}-${h.kind}-${i}`}>
-                        <td>{h.date}</td>
+                        <th scope="row" className="fw-normal">
+                          <DateText value={h.date} />
+                        </th>
                         <td>
                           {h.kind === 'buy' ? (
                             <>
-                              <Badge bg="dark">
+                              {/* bg-dark would vanish into a dark page */}
+                              <Badge bg={null} className="badge-neutral">
                                 {h.note === 'Initial purchase' ? 'Purchase' : 'Added'}
                               </Badge>{' '}
                               <span className="text-secondary">
-                                {fmt(h.payment)} · {fmtShares(h.shares)} sh
+                                <Money value={h.payment} />
+                                <span aria-hidden="true"> · </span>
+                                <span className="visually-hidden">, </span>
+                                {fmtShares(h.shares)}
+                                <span aria-hidden="true"> sh</span>
+                                <span className="visually-hidden"> shares</span>
                               </span>
                             </>
                           ) : (
                             <Badge bg="primary">Valuation</Badge>
                           )}
                         </td>
-                        <td className="text-end">{fmt(h.value)}</td>
+                        <td className="text-end">
+                          <Money value={h.value} />
+                        </td>
                         <td className="text-end">{fmtPerShare(perShare(h.value, sharesThen))}</td>
-                        <td className={`text-end ${signClass(delta)}`}>{fmt(delta)}</td>
+                        <td className="text-end">
+                          <SignedMoney value={delta} context="against the amount invested" />
+                        </td>
                       </tr>
                     )
                   })}
@@ -353,15 +444,26 @@ function InvestmentDetail() {
                   Adjust the controls above to generate a projection.
                 </p>
               ) : (
-                <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+                <div style={{ maxHeight: 320, overflowY: 'auto' }} tabIndex={0} role="region"
+                  aria-label={`Projected values for ${investment.name}, scrollable`}>
                   <Table striped bordered hover responsive size="sm" className="mb-0">
+                    <caption className="visually-hidden">
+                      Projected value of {investment.name} for each of the next {periodsNum}{' '}
+                      {unitLabel.label.toLowerCase()}.
+                    </caption>
                     <thead>
                       <tr>
-                        <th>{unitLabel.each}</th>
-                        <th>Date</th>
-                        <th className="text-end">Value</th>
-                        <th className="text-end">Per Share</th>
-                        <th className="text-end">Change</th>
+                        <th scope="col">{unitLabel.each}</th>
+                        <th scope="col">Date</th>
+                        <th scope="col" className="text-end">
+                          Value
+                        </th>
+                        <th scope="col" className="text-end">
+                          Per Share
+                        </th>
+                        <th scope="col" className="text-end">
+                          Change
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -369,13 +471,21 @@ function InvestmentDetail() {
                         const delta = p.value - value
                         return (
                           <tr key={p.period}>
-                            <td>{p.period}</td>
-                            <td>{p.date}</td>
-                            <td className="text-end">{fmt(p.value)}</td>
+                            <th scope="row" className="fw-normal">
+                              {p.period}
+                            </th>
+                            <td>
+                              <DateText value={p.date} />
+                            </td>
+                            <td className="text-end">
+                              <Money value={p.value} />
+                            </td>
                             <td className="text-end">
                               {fmtPerShare(perShare(p.value, sharesHeld))}
                             </td>
-                            <td className={`text-end ${signClass(delta)}`}>{fmt(delta)}</td>
+                            <td className="text-end">
+                              <SignedMoney value={delta} context="from today" />
+                            </td>
                           </tr>
                         )
                       })}

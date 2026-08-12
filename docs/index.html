@@ -3,10 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/cs571WebDevProject/favicon.svg" />
+    <!-- No maximum-scale/user-scalable, so pinch-zoom stays available -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Track a personal budget, investments, and loans in one place."
+    />
+    <!-- Replaced per route by usePageTitle so each page announces its own name -->
     <title>Personal Finance</title>
-    <script type="module" crossorigin src="/cs571WebDevProject/assets/index-CSTgsMSr.js"></script>
-    <link rel="stylesheet" crossorigin href="/cs571WebDevProject/assets/index-CqLr8KVv.css">
+    <script>
+      // Runs before first paint so a dark-mode user never gets a white flash
+      // on load. Deliberately duplicates the default in src/ThemeContext.jsx —
+      // React can't set this early enough. Keep the two in step.
+      ;(function () {
+        try {
+          var stored = localStorage.getItem('finance.theme')
+          var dark =
+            stored === 'dark' ||
+            stored === 'light'
+              ? stored === 'dark'
+              : window.matchMedia('(prefers-color-scheme: dark)').matches
+          document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light')
+        } catch (e) {
+          /* privacy mode; React will set it on mount instead */
+        }
+      })()
+    </script>
+    <script type="module" crossorigin src="/cs571WebDevProject/assets/index-CvBwjVIT.js"></script>
+    <link rel="stylesheet" crossorigin href="/cs571WebDevProject/assets/index-F8tTX4uJ.css">
   </head>
   <body>
     <div id="root"></div>
